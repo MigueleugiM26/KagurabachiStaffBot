@@ -74,6 +74,11 @@ const {
   runPremiumRotation,
 } = require("./commands/premium");
 const { executePurgeAll } = require("./commands/purge");
+const {
+  executeDecorateChristmas,
+  executeUndecorateChristmas,
+  handleChristmasButton,
+} = require("./commands/christmas");
 const { executeTransferEmotes } = require("./commands/transferemotes");
 const { executeDownloadEmotes } = require("./commands/downloademotes");
 
@@ -277,9 +282,7 @@ const crossCommands = [
 
   new SlashCommandBuilder()
     .setName("transferemotes")
-    .setDescription(
-      "Tier 3 — Copy emojis/stickers from one server into another",
-    )
+    .setDescription("Copy emojis/stickers from one server into another")
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageEmojisAndStickers)
     .addStringOption((o) =>
       o
@@ -402,13 +405,13 @@ const crossCommands = [
   new SlashCommandBuilder()
     .setName("auditboosterroles")
     .setDescription(
-      "🔎 Tier 3 — List all tracked booster roles and whether their owners are still boosting",
+      "🔎 List all tracked booster roles and whether their owners are still boosting",
     ),
 
   new SlashCommandBuilder()
     .setName("pruneboosterroles")
     .setDescription(
-      "🧹 Tier 3 — Remove booster roles from non-boosters and clear DB ownership",
+      "🧹 Remove booster roles from non-boosters and clear DB ownership",
     ),
 
   // ── Premium (Sword Bearer) commands ─────────────────────────────────────────
@@ -513,12 +516,38 @@ const crossCommands = [
 
   new SlashCommandBuilder()
     .setName("purgeall")
-    .setDescription("Tier 3 — Delete every message in an allowlisted channel")
+    .setDescription("Delete every message in an allowlisted channel")
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
     .addChannelOption((o) =>
       o
         .setName("channel")
         .setDescription("Channel to purge (defaults to the current channel)")
+        .setRequired(false),
+    ),
+
+  new SlashCommandBuilder()
+    .setName("decoratechristmas")
+    .setDescription("Preview and add Christmas emoji to every channel name")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels)
+    .addStringOption((o) =>
+      o
+        .setName("emoji")
+        .setDescription(
+          "Use this emoji for every channel instead of a random one",
+        )
+        .setRequired(false),
+    ),
+
+  new SlashCommandBuilder()
+    .setName("undecoratechristmas")
+    .setDescription("Preview and remove Christmas emoji from channel names")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels)
+    .addStringOption((o) =>
+      o
+        .setName("emoji")
+        .setDescription(
+          "Only remove this specific emoji (defaults to any Christmas emoji)",
+        )
         .setRequired(false),
     ),
 
@@ -678,12 +707,12 @@ client.once("ready", async () => {
 //   // ... (Sapphire enrichment removed — audit log fallback still active below)
 // });
 //   if (!config) return;
-// 
+//
 //   const content = message.content;
-// 
+//
 //   // ── Restricted-channel guard ──────────────────────────────────────────────
 //   if (await enforceRestrictedChannel(message, config)) return;
-// 
+//
 //   // ── Cross / bot commands ──
 //   if (content.startsWith(CROSS_PREFIX)) {
 //     const args = content.slice(CROSS_PREFIX.length).trim().split(/\s+/);
@@ -705,7 +734,7 @@ client.once("ready", async () => {
 //       "purgeall",
 //       "transferemotes",
 //     ];
-// 
+//
 //     // ── Booster commands — no userId, uses the message author ──────────────
 //     if (
 //       [
@@ -804,7 +833,7 @@ client.once("ready", async () => {
 //         return executePruneBoosterRoles(message.guild, replyFn);
 //       }
 //     }
-// 
+//
 //     // ── Premium (Sword Bearer) commands ──────────────────────────────────────
 //     if (
 //       [
@@ -822,7 +851,7 @@ client.once("ready", async () => {
 //       const bottomPremiumAnchorRoleId =
 //         premCfg?.bottomPremiumAnchorRoleId ?? null;
 //       const ignoredPremiumRoles = premCfg?.ignoredPremiumRoles ?? [];
-// 
+//
 //       if (command === "createpremiumrole") {
 //         const [roleName, type, color1, color2] = args.slice(1);
 //         if (!roleName)
@@ -898,20 +927,20 @@ client.once("ready", async () => {
 //         );
 //       }
 //     }
-// 
+//
 //     if (validCrossCommands.includes(command)) {
 //       if (!hasTierAccess(message.member, config, command)) {
 //         return message.reply(
 //           "❌ You don't have permission to use this command.",
 //         );
 //       }
-// 
+//
 //       // help doesn't need a userId
 //       if (command === "help") {
 //         const target = args[1]?.toLowerCase() ?? null;
 //         return message.reply(buildHelpPayload(target, config, message.guild));
 //       }
-// 
+//
 //       // contact — no userId needed
 //       if (command === "contact") {
 //         const embed = new EmbedBuilder()
@@ -926,7 +955,7 @@ client.once("ready", async () => {
 //           });
 //         return message.reply({ embeds: [embed] });
 //       }
-// 
+//
 //       // policy — no userId needed
 //       if (command === "policy") {
 //         const embed = new EmbedBuilder()
@@ -951,7 +980,7 @@ client.once("ready", async () => {
 //           });
 //         return message.reply({ embeds: [embed] });
 //       }
-// 
+//
 //       // serverlist — no userId needed
 //       if (command === "serverlist") {
 //         const guilds = [...client.guilds.cache.values()].sort((a, b) =>
@@ -966,7 +995,7 @@ client.once("ready", async () => {
 //           .setDescription(list || "No servers found.");
 //         return message.reply({ embeds: [embed] });
 //       }
-// 
+//
 //       // archive — no userId needed
 //       if (command === "archive") {
 //         const input = args.slice(1).join(" ");
@@ -987,7 +1016,7 @@ client.once("ready", async () => {
 //           files: [{ attachment: target.url, name: target.name }],
 //         });
 //       }
-// 
+//
 //       // purgeall — no userId needed
 //       if (command === "purgeall") {
 //         const channelArg = args[1] ?? null;
@@ -995,7 +1024,7 @@ client.once("ready", async () => {
 //         const channelId = channelArg
 //           ? channelArg.replace(/[<#>]/g, "")
 //           : message.channel.id;
-// 
+//
 //         let targetChannel;
 //         try {
 //           targetChannel = await message.guild.channels.fetch(channelId);
@@ -1005,13 +1034,13 @@ client.once("ready", async () => {
 //         if (!targetChannel?.isTextBased()) {
 //           return message.reply("❌ That channel is not a text channel.");
 //         }
-// 
+//
 //         const allowedChannels = config.purgeChannels ?? [];
 //         const progressMsg = await message.reply(
 //           `🗑️ Starting purge of <#${targetChannel.id}>…`,
 //         );
 //         const editProgressFn = (content) => progressMsg.edit(content);
-// 
+//
 //         return executePurgeAll({
 //           channel: targetChannel,
 //           allowedChannels,
@@ -1020,7 +1049,7 @@ client.once("ready", async () => {
 //           editProgressFn,
 //         });
 //       }
-// 
+//
 //       if (command === "transferemotes") {
 //         const sourceGuildId = args[1];
 //         const targetGuildId = args[2];
@@ -1039,17 +1068,17 @@ client.once("ready", async () => {
 //           type,
 //         });
 //       }
-// 
+//
 //       /*
 //       if (commandName === "testlock") {
 //         return handleTestLock(interaction, guild, member);
 //       }
-// 
+//
 //       if (commandName === "testunlock") {
 //         return handleTestUnlock(interaction, guild, member);
 //       }
 //       */
-// 
+//
 //       if (command === "mangacheck") {
 //         if (!mangaScheduler)
 //           return message.reply(
@@ -1074,20 +1103,20 @@ client.once("ready", async () => {
 //         }
 //         return;
 //       }
-// 
+//
 //       const userId = (args[1] ?? "").replace(/[<@!>]/g, "");
 //       if (!userId || !/^\d+$/.test(userId)) {
 //         return message.reply(
 //           `❌ Usage: \`${CROSS_PREFIX}${command} <userID>${command === "crossmute" ? " <duration>" : ""} [reason]\``,
 //         );
 //       }
-// 
+//
 //       const attachment = message.attachments.first();
 //       const imageUrl = attachment?.url ?? null;
 //       const sourceGuild = { id: message.guild.id, name: message.guild.name };
 //       const staffName = message.author.username;
 //       const staffId = message.author.id;
-// 
+//
 //       if (command === "crossmute") {
 //         const durationStr = args[2];
 //         if (!durationStr)
@@ -1167,14 +1196,14 @@ client.once("ready", async () => {
 //       return;
 //     }
 //   }
-// 
+//
 //   // ── Regular mod commands (audit log enrichment + warn) ──
 //   const prefix = config.prefix;
 //   if (!content.startsWith(prefix)) return;
-// 
+//
 //   const args = content.slice(prefix.length).trim().split(/\s+/);
 //   const command = args[0]?.toLowerCase();
-// 
+//
 //   const watchedCommands = [
 //     "mute",
 //     "timeout",
@@ -1186,18 +1215,18 @@ client.once("ready", async () => {
 //     "unban",
 //   ];
 //   if (!watchedCommands.includes(command)) return;
-// 
+//
 //   const userArg = args[1];
 //   if (!userArg) return;
 //   const userId = userArg.replace(/[<@!>]/g, "");
 //   if (!/^\d+$/.test(userId)) return;
-// 
+//
 //   const attachment = message.attachments.first();
 //   const key = `${message.guild.id}:${userId}`;
 //   const hasDuration = ["mute", "timeout"].includes(command);
 //   const parsedReason =
 //     (hasDuration ? args.slice(3) : args.slice(2)).join(" ") || null;
-// 
+//
 //   console.log(
 //     `[msg] ✅ command="${command}" target=${userId} staff=${message.author.username} guild=${message.guild.id}`,
 //   );
@@ -1209,7 +1238,7 @@ client.once("ready", async () => {
 //     timestamp: Date.now(),
 //   });
 //   setTimeout(() => pendingData.delete(key), 15_000);
-// 
+//
 //   if (command === "warn") {
 //     const reason = parsedReason || "No reason provided";
 //     try {
@@ -1218,15 +1247,15 @@ client.once("ready", async () => {
 //         return console.warn(
 //           `[warn] No reports channel configured for guild ${message.guild.id}`,
 //         );
-// 
+//
 //       const user = await client.users.fetch(userId).catch(() => null);
 //       if (!user) return console.warn(`[warn] Could not fetch user ${userId}`);
-// 
+//
 //       const reportsChannel =
 //         await message.guild.channels.fetch(reportsChannelId);
 //       if (!reportsChannel)
 //         return console.error("[warn] Reports channel not found!");
-// 
+//
 //       const thread = await findOrCreateThread(reportsChannel, user);
 //       const embed = buildEmbed({
 //         type: "Warn",
@@ -1524,6 +1553,8 @@ async function handleTestUnlock(interaction, guild, member) {
 client.on("interactionCreate", async (interaction) => {
   try {
     if (interaction.isButton()) {
+      const handledChristmas = await handleChristmasButton(interaction);
+      if (handledChristmas) return;
       await handleAppealButton(client, crossActionInProgress, interaction);
       return;
     }
@@ -1549,6 +1580,8 @@ client.on("interactionCreate", async (interaction) => {
       "join",
       "transferemotes",
       "downloademotes",
+      "decoratechristmas",
+      "undecoratechristmas",
       /*
       "testlock",
       "testunlock",
@@ -1914,6 +1947,20 @@ client.on("interactionCreate", async (interaction) => {
       });
     }
 
+    // decoratechristmas — tier 3
+    if (commandName === "decoratechristmas") {
+      await interaction.deferReply({ ephemeral: false });
+      const emoji = interaction.options.getString("emoji") ?? null;
+      return executeDecorateChristmas({ guild, emoji, interaction });
+    }
+
+    // undecoratechristmas — tier 3
+    if (commandName === "undecoratechristmas") {
+      await interaction.deferReply({ ephemeral: false });
+      const emoji = interaction.options.getString("emoji") ?? null;
+      return executeUndecorateChristmas({ guild, emoji, interaction });
+    }
+
     // help doesn't need deferReply or a userId
     if (commandName === "help") {
       const target =
@@ -2131,7 +2178,7 @@ client.on("guildAuditLogEntryCreate", async (entry, guild) => {
     // Prefer the staff name parsed from Sapphire's reason string.
     // If that's unavailable, try entry.executor, then fetchAuditLogs fallback.
     let staffName = entry.executor?.username ?? null;
-    let staffId   = entry.executor?.id ?? null;
+    let staffId = entry.executor?.id ?? null;
 
     if (!staffName) {
       try {
@@ -2139,10 +2186,10 @@ client.on("guildAuditLogEntryCreate", async (entry, guild) => {
         const logs = await guild.fetchAuditLogs({ limit: 5, type: action });
         const match = logs.entries.find((e) => e.target?.id === user.id);
         staffName = match?.executor?.username ?? "Unknown";
-        staffId   = match?.executor?.id ?? null;
+        staffId = match?.executor?.id ?? null;
       } catch {
         staffName = "Unknown";
-        staffId   = null;
+        staffId = null;
       }
     }
 
@@ -2152,15 +2199,15 @@ client.on("guildAuditLogEntryCreate", async (entry, guild) => {
       emoji,
       color,
       // Use parsed reason if available, otherwise fall back to raw audit log reason
-      reason:          parsed?.reason ?? reason ?? "No reason provided",
+      reason: parsed?.reason ?? reason ?? "No reason provided",
       duration,
       staffName,
       staffId,
-      imageUrl:        null,
+      imageUrl: null,
       // Extra fields from Sapphire's reason string
       parsedStaffName: parsed?.staffName ?? null,
-      actionDate:      parsed?.date      ?? null,
-      actionTime:      parsed?.time      ?? null,
+      actionDate: parsed?.date ?? null,
+      actionTime: parsed?.time ?? null,
     });
     await thread.send({ embeds: [embed] });
     console.log(

@@ -159,6 +159,8 @@ const COMMAND_TIERS = {
   crossunban: 3,
   archive: 1,
   purgeall: 3,
+  decoratechristmas: 3,
+  undecoratechristmas: 3,
   // testlock: 3,
   join: 3, // secret — not listed in COMMAND_CATALOG / help
   // booster commands (open tier — booster check is inside the handler)
@@ -292,7 +294,8 @@ const COMMAND_CATALOG = [
     name: "policy",
     tier: 0,
     usage: "/policy",
-    description: "Get the links to the bot's Terms of Service and Privacy Policy.",
+    description:
+      "Get the links to the bot's Terms of Service and Privacy Policy.",
     args: [],
   },
   {
@@ -319,6 +322,28 @@ const COMMAND_CATALOG = [
     args: [
       "`channel` *(optional)* — Channel mention or ID. Defaults to the current channel.",
       "The target channel must be listed in `GUILD_<id>_PURGE_CHANNELS`.",
+    ],
+  },
+  {
+    name: "decoratechristmas",
+    tier: 3,
+    usage: "/decoratechristmas [emoji]",
+    description:
+      "Preview, then add a Christmas emoji to the start and end of every channel's name.",
+    args: [
+      "`emoji` *(optional)* — Use this emoji for every channel instead of a random Christmas emoji per channel.",
+      "Shows a preview with Apply/Cancel buttons before renaming anything.",
+    ],
+  },
+  {
+    name: "undecoratechristmas",
+    tier: 3,
+    usage: "/undecoratechristmas [emoji]",
+    description:
+      "Preview, then remove the Christmas emoji from the start and end of channel names.",
+    args: [
+      "`emoji` *(optional)* — Only remove this specific emoji. Defaults to removing any Christmas emoji from the pool.",
+      "Shows a preview with Apply/Cancel buttons before renaming anything.",
     ],
   },
   // ── Booster commands (tier 0 — open to all, but requires active boost) ──────
@@ -377,7 +402,7 @@ const COMMAND_CATALOG = [
     tier: 3,
     usage: "&auditBoosterRoles",
     description:
-      "🔎 Tier 3 — List all tracked booster roles and whether their owners are still boosting.",
+      "🔎 List all tracked booster roles and whether their owners are still boosting.",
     args: [],
   },
   {
@@ -385,7 +410,7 @@ const COMMAND_CATALOG = [
     tier: 3,
     usage: "&pruneBoosterRoles",
     description:
-      "🧹 Tier 3 — Remove booster roles from members who are no longer boosting and clear DB ownership.",
+      "🧹 Remove booster roles from members who are no longer boosting and clear DB ownership.",
     args: [],
   },
   // ── Premium (Sword Bearer) commands ─────────────────────────────────────────
