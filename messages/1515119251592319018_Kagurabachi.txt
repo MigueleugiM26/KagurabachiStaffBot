@@ -1,5 +1,4 @@
-{role} **{mangaName}** ({chapterName}) is out now, read it from the Mangaplus website!
-<{chapterLink}>
+{role} **{mangaName}** ({chapterName}) is out now, [read it from the Mangaplus website!](<{chapterLink}>)
 
 Buy Kagurabachi Volumes here:
 - [English Volumes](<https://www.amazon.com/dp/B0DK8888XT?binding=paperback&ref=dbs_m_mng_rwt_sft_tpbk_tkin>)

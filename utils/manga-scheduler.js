@@ -3,9 +3,99 @@
 const cron = require("node-cron");
 const fs = require("fs");
 const path = require("path");
+const axios = require("axios");
 const { fetchLatestChapter } = require("./manga");
 const { executePurgeAll } = require("../commands/purge");
 const { EmbedBuilder, Colors, PermissionsBitField } = require("discord.js");
+
+// ─── LINK SHORTENER ───────────────────────────────────────────────────────────
+
+const SHORTIO_API_KEY = process.env.SHORTIO_API_KEY || null;
+const SHORTIO_DOMAIN = process.env.SHORTIO_DOMAIN || null; // e.g. "kagu.link"
+
+/**
+ * Shortens a URL via Short.io (preferred — requires SHORTIO_API_KEY and
+ * SHORTIO_DOMAIN env vars). Returns null (not a thrown error) if Short.io
+ * isn't configured or the request fails, so the caller can fall through.
+ */
+async function shortenViaShortIo(url) {
+  if (!SHORTIO_API_KEY || !SHORTIO_DOMAIN) return null;
+  try {
+    const res = await axios.post(
+      "https://api.short.io/links",
+      { originalURL: url, domain: SHORTIO_DOMAIN },
+      {
+        headers: {
+          Authorization: SHORTIO_API_KEY,
+          "Content-Type": "application/json",
+        },
+        timeout: 10_000,
+        validateStatus: () => true, // we check status ourselves for clearer logs
+      },
+    );
+    if (res.status < 200 || res.status >= 300) {
+      throw new Error(
+        `Short.io returned HTTP ${res.status}: ${JSON.stringify(res.data).slice(0, 200)}`,
+      );
+    }
+    const short = res.data?.shortURL;
+    if (typeof short !== "string" || !short.startsWith("http")) {
+      throw new Error(
+        `Unexpected Short.io response: ${JSON.stringify(res.data).slice(0, 200)}`,
+      );
+    }
+    return short;
+  } catch (err) {
+    console.warn(`[manga] Short.io shortening failed: ${err.message}`);
+    return null;
+  }
+}
+
+/**
+ * Shortens a URL via TinyURL's free API. Returns null (not a thrown error)
+ * on failure so the caller can fall through to the original link.
+ */
+async function shortenViaTinyUrl(url) {
+  try {
+    const res = await axios.get("https://tinyurl.com/api-create.php", {
+      params: { url },
+      timeout: 10_000,
+      validateStatus: () => true,
+    });
+    if (res.status < 200 || res.status >= 300) {
+      throw new Error(`TinyURL returned HTTP ${res.status}`);
+    }
+    const short = typeof res.data === "string" ? res.data.trim() : "";
+    if (!short.startsWith("http") || short.includes("<")) {
+      throw new Error(`Unexpected TinyURL response: ${short.slice(0, 200)}`);
+    }
+    return short;
+  } catch (err) {
+    console.warn(`[manga] TinyURL shortening failed: ${err.message}`);
+    return null;
+  }
+}
+
+/**
+ * Tries Short.io first (if configured), then TinyURL, then falls back to
+ * the original URL. Never throws — posting must never be blocked by this.
+ */
+async function shortenLink(url) {
+  const viaShortIo = await shortenViaShortIo(url);
+  if (viaShortIo) {
+    console.log(`[manga] Shortened via Short.io: ${viaShortIo}`);
+    return viaShortIo;
+  }
+
+  const viaTinyUrl = await shortenViaTinyUrl(url);
+  if (viaTinyUrl) {
+    console.log(`[manga] Shortened via TinyURL: ${viaTinyUrl}`);
+    return viaTinyUrl;
+  }
+
+  console.warn(`[manga] All shorteners failed — posting original link: ${url}`);
+  return url;
+}
 
 // ─── ERROR REPORTING ──────────────────────────────────────────────────────────
 
@@ -283,13 +373,14 @@ async function checkAndPost(client, guildConfig, messagesDir) {
     return null;
   }
 
-  // ── 2. Break-week guard ──────────────────────────────────────────────────
+  // ── 2. Break-week guard + find previous chapter message ──────────────────
   const recent = await channel.messages.fetch({ limit: 50 }).catch(() => null);
+  let previousMessage = null;
   if (recent) {
-    const alreadyPosted = recent.some(
-      (m) =>
-        m.author.id === client.user.id &&
-        m.content.includes(latest.chapterLink),
+    const botMessages = recent.filter((m) => m.author.id === client.user.id);
+
+    const alreadyPosted = botMessages.some((m) =>
+      m.content.includes(latest.chapterLink),
     );
     if (alreadyPosted) {
       console.log(
@@ -298,27 +389,54 @@ async function checkAndPost(client, guildConfig, messagesDir) {
       );
       return null;
     }
+
+    // Most recent bot message is assumed to be the previous chapter's announcement.
+    previousMessage =
+      botMessages
+        .sort((a, b) => b.createdTimestamp - a.createdTimestamp)
+        .first() ?? null;
   }
 
   // ── 3. Post manga update ─────────────────────────────────────────────────
+  // Shorten only for display — duplicate detection above (and any future
+  // check) still relies on the original, unshortened latest.chapterLink.
+  const shortLink = await shortenLink(latest.chapterLink);
+
   const template = loadTemplate(messagesDir, guildId, mangaName);
   const roleMention = mangaUpdatesRole ? `<@&${mangaUpdatesRole}>` : "";
   const message = applyTemplate(template, {
     role: roleMention,
     mangaName,
     chapterName: latest.chapterName,
-    chapterLink: latest.chapterLink,
+    chapterLink: shortLink,
   });
 
-  await channel
-    .send(message)
-    .catch((err) =>
-      console.error(`[manga] Send failed in guild ${guildId}: ${err.message}`),
-    );
+  const sent = await channel.send(message).catch((err) => {
+    console.error(`[manga] Send failed in guild ${guildId}: ${err.message}`);
+    return null;
+  });
 
   console.log(
     `[manga] ✅ Posted ${mangaName} "${latest.chapterName}" in guild ${guildId}`,
   );
+
+  // ── 3b. Delete the previous chapter's announcement ──────────────────────
+  // Only delete after a successful send, so a failed post never leaves us
+  // with zero announcements in the channel.
+  if (sent && previousMessage) {
+    await previousMessage
+      .delete()
+      .catch((err) =>
+        console.error(
+          `[manga] Failed to delete previous message (${previousMessage.id}) ` +
+            `in guild ${guildId}: ${err.message}`,
+        ),
+      );
+    console.log(
+      `[manga] 🗑️ Deleted previous ${mangaName} announcement (${previousMessage.id}) ` +
+        `in guild ${guildId}`,
+    );
+  }
 
   // ── 4. Lock + purge the raws channel ────────────────────────────────────
   if (guildConfig.rawsChannel) {
@@ -469,6 +587,15 @@ function initMangaSchedulers(client, configs, messagesDir) {
       const config =
         scheduledConfigs.find((c) => c.guildId === guildId) ??
         configs.find((c) => c.guildId === guildId);
+      console.log(
+        "[mangacheck debug] looking for guildId:",
+        guildId,
+        typeof guildId,
+      );
+      console.log(
+        "[mangacheck debug] known guildIds:",
+        configs.map((c) => `${c.guildId} (${typeof c.guildId})`),
+      );
       if (!config?.mangaplusId) {
         return Promise.reject(
           new Error("No manga configuration found for this server"),

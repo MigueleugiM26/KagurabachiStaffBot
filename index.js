@@ -1970,25 +1970,53 @@ client.on("interactionCreate", async (interaction) => {
         ephemeral: false,
       });
     } else if (commandName === "mangacheck") {
-      await interaction.deferReply();
+      try {
+        await interaction.deferReply();
+      } catch (err) {
+        console.warn(
+          `[mangacheck] deferReply failed (likely already acknowledged, possibly due to a dev-server restart mid-request): ${err.message}`,
+        );
+        return;
+      }
       if (!mangaScheduler)
         return interaction.editReply(
           "⏳ Bot is still initializing, try again in a moment.",
         );
+      const safeEditReply = async (content) => {
+        try {
+          await interaction.editReply(content);
+        } catch (editErr) {
+          if (editErr.code === 10008) {
+            // The deferred reply's own message was deleted — almost always
+            // because /mangacheck was run in the same channel that this
+            // manga check purged (e.g. a raws/test channel). Nothing to
+            // edit anymore; just log it instead of crashing the handler.
+            console.warn(
+              "[mangacheck] Reply message no longer exists (likely deleted by " +
+                "the raws-channel purge this check triggered — run /mangacheck " +
+                "from a different channel to avoid this).",
+            );
+          } else {
+            console.error("[mangacheck] Failed to edit reply:", editErr);
+          }
+        }
+      };
+
       try {
         const result = await mangaScheduler.manualCheck(guild.id);
         if (result) {
-          await interaction.editReply(
+          await safeEditReply(
             `✅ Posted: **${result.chapterName}**\n${result.chapterLink}`,
           );
         } else {
-          await interaction.editReply(
+          await safeEditReply(
             "ℹ️ No new chapter found — either it's a break week, it was already posted, or manga updates aren't configured for this server.",
           );
         }
       } catch (err) {
-        await interaction.editReply(`❌ Error: ${err.message}`);
+        await safeEditReply(`❌ Error: ${err.message}`);
       }
+      return;
     }
 
     // transferemotes — tier 3
